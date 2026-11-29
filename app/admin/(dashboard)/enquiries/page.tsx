@@ -59,7 +59,7 @@ export default async function AdminEnquiriesPage() {
                   </span>
                   <a
                     href={`tel:${enquiry.phone}`}
-                    className="ml-3 font-semibold text-magenta-700 no-underline hover:underline"
+                    className="ml-3 inline-flex min-h-11 items-center font-semibold text-magenta-700 no-underline hover:underline"
                   >
                     {enquiry.phone}
                   </a>

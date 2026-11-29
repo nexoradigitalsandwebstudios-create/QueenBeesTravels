@@ -96,6 +96,8 @@ export default async function BookPage(props: PageProps<"/trips/[slug]/book">) {
             availableSeats={departure.availableSeats}
             pricePerPerson={departure.pricePerPerson}
             advancePerPerson={departure.advanceAmount}
+            childPricePerPerson={departure.childPricePerPerson}
+            childAdvancePerPerson={departure.childAdvanceAmount}
           />
         </div>
       )}

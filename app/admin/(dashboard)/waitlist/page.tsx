@@ -70,7 +70,7 @@ export default async function AdminWaitlistPage() {
 
               <a
                 href={`tel:${entry.phone}`}
-                className="self-center font-semibold text-magenta-700 no-underline hover:underline"
+                className="inline-flex min-h-11 items-center self-center font-semibold text-magenta-700 no-underline hover:underline"
               >
                 {entry.phone}
               </a>

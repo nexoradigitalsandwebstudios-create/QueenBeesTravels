@@ -51,12 +51,25 @@ export function AdminLoginForm() {
         </p>
       ) : null}
 
+      {/* type="text", not type="email".
+
+          The account identifier is allowed to be a username, and the
+          local admin is literally "admin". With type="email" the
+          browser refuses to submit the form at all and shows its own
+          "include an @" bubble, which no amount of server-side work
+          can get past. autoCapitalize and autoCorrect are off because
+          a phone keyboard otherwise offers "Admin". */}
       <label className="flex flex-col gap-1.5">
-        <span className="text-sm font-semibold text-text-strong">Email</span>
+        <span className="text-sm font-semibold text-text-strong">
+          Email or username
+        </span>
         <input
-          type="email"
+          type="text"
           required
           autoComplete="username"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           className="min-h-12 rounded-xl border border-ink-300 bg-surface px-4"

@@ -27,17 +27,6 @@ function check(label: string, actual: unknown, expected: unknown) {
   );
 }
 
-function razorpayKeysLookReal(): boolean {
-  const id = process.env.RAZORPAY_KEY_ID ?? "";
-  const secret = process.env.RAZORPAY_KEY_SECRET ?? "";
-  return (
-    id.startsWith("rzp_") &&
-    !id.includes("REPLACE_ME") &&
-    secret.length > 0 &&
-    !secret.includes("REPLACE_ME")
-  );
-}
-
 async function postBooking(body: unknown) {
   const response = await fetch(`${BASE_URL}/api/bookings`, {
     method: "POST",
@@ -72,15 +61,8 @@ async function main() {
   const travellers = 2;
   const expectedAdvance = departure.advanceAmount * travellers;
   const expectedTotal = departure.pricePerPerson * travellers;
-  const keysReal = razorpayKeysLookReal();
-
   console.log(
     `departure ${departure.id} (${departure.trip.title}): ${departure.advanceAmount} advance, ${departure.pricePerPerson} price, per person`,
-  );
-  console.log(
-    keysReal
-      ? "Razorpay keys look real: checking the full success path too.\n"
-      : "Razorpay keys are placeholders: checking what the server computed before the order call failed.\n",
   );
 
   const baseBody = {
@@ -102,31 +84,20 @@ async function main() {
     price: 1,
   });
 
+  // With no payment gateway in the way there is no second outcome to
+  // allow for: the booking either succeeds with the server's own
+  // figures or the check has found something.
+  check("booking succeeded", hostile.status, 200);
   check(
-    "a hostile body does not produce a client error",
-    hostile.status === 200 || hostile.status === 502,
-    true,
+    "client-supplied amount IGNORED, advance is the real one",
+    hostile.json.amountDueRupees,
+    expectedAdvance,
   );
-
-  if (keysReal) {
-    check("booking succeeded", hostile.status, 200);
-    check(
-      "client-supplied amount IGNORED, advance is the real one",
-      hostile.json.amountDueRupees,
-      expectedAdvance,
-    );
-    check(
-      "client-supplied total IGNORED",
-      hostile.json.totalAmountRupees,
-      expectedTotal,
-    );
-  } else {
-    check(
-      "order creation failed and the route reported it as 502",
-      hostile.status,
-      502,
-    );
-  }
+  check(
+    "client-supplied total IGNORED",
+    hostile.json.totalAmountRupees,
+    expectedTotal,
+  );
 
   // --- 2. What the server actually wrote to the database -------------
   const stored = await prisma.booking.findFirst({
@@ -147,20 +118,10 @@ async function main() {
     true,
   );
 
-  if (keysReal) {
-    check(
-      "the payment row holds the REAL advance",
-      stored?.payments[0]?.amount,
-      expectedAdvance,
-    );
-    check("booking is pending, awaiting the webhook", stored?.status, "pending");
-  } else {
-    check(
-      "seats were released when the order could not be created",
-      stored?.status,
-      "cancelled",
-    );
-  }
+  // A booking writes NO Payment row. Nothing has been claimed yet, and
+  // a row here would be a record of a payment nobody has made.
+  check("no payment row was created at booking time", stored?.payments.length, 0);
+  check("booking is pending, holding its seats", stored?.status, "pending");
 
   // --- 3. Rejection paths, which never reach Razorpay ----------------
   const greedy = await postBooking({

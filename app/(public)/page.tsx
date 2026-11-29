@@ -6,6 +6,8 @@ import { HowItWorks } from "@/components/how-it-works";
 import { InstagramStrip } from "@/components/instagram-strip";
 import { ReviewsSection } from "@/components/reviews-section";
 import { TripCard } from "@/components/trip-card";
+import { AboutSection } from "@/components/about-section";
+import { StoryStrip } from "@/components/story-strip";
 import { TrustBar } from "@/components/trust-bar";
 import { getTripsForListing } from "@/lib/trips";
 import {
@@ -64,7 +66,11 @@ export default async function HomePage() {
 
   return (
     <>
-      <HomeHero />
+      <HomeHero settings={settings} />
+      {/* The story band belongs to the hero's white, before the trust
+          bar returns the page to the alternating rhythm. */}
+      <StoryStrip settings={settings} />
+      <AboutSection settings={settings} />
       <TrustBar settings={settings} />
 
       <section className="bg-ink-100 py-20 sm:py-28">

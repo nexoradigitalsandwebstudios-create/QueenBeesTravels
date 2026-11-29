@@ -38,19 +38,36 @@ enum DepartureStatus {
   completed
 }
 
+// Children travel at their own price and are recorded individually, so
+// the client knows who is on the coach. Lower snake case like the other
+// enums, so the same string works as a database value and in a url.
+enum ChildGender {
+  girl
+  boy
+}
+
 enum BookingStatus {
-  pending   // seats are being held, advance not yet paid
-  confirmed // advance paid and signature verified, seats are theirs
-  cancelled // called off by the customer or by an admin
-  expired   // the 15 minute hold lapsed without payment
-  refunded  // money returned, seats released
+  pending         // seats held while she goes off to pay
+  payment_claimed // she says she has paid; no human has checked yet
+  partial         // verified, but less than the full amount arrived
+  paid            // verified in full, the seats are hers
+  rejected        // the claimed payment could not be found
+  cancelled       // called off by the customer or by an admin
+  expired         // the hold lapsed with nothing claimed
 }
 
 enum PaymentStatus {
-  created  // Razorpay order created, customer has not paid yet
-  paid     // payment captured and signature verified
-  failed   // Razorpay reported a failure
-  refunded // refunded in full, see razorpayRefundId
+  claimed  // the customer typed a UTR. Her word, nothing more.
+  verified // an admin matched it against the bank statement
+  rejected // no such payment arrived, or it was somebody else's
+}
+
+// How the money reached us. Nearly always upi; the other two exist so
+// an admin can record a payment that never went through the website.
+enum PaymentMethod {
+  upi
+  cash
+  bank_transfer
 }
 
 // ---------------------------------------------------------------------
@@ -127,6 +144,13 @@ model Departure {
   endDate        DateTime
   pricePerPerson Int             // whole rupees
   advanceAmount  Int             // whole rupees, per person
+
+  // Null means this departure does not take children at all, which is
+  // not the same as taking them free. The booking route refuses a
+  // booking with children when these are null rather than guessing a
+  // price, because guessing here is guessing with the client's money.
+  childPricePerPerson Int?       // whole rupees
+  childAdvanceAmount  Int?       // whole rupees, per child
   totalSeats     Int
   seatsConfirmed Int             @default(0)
   status         DepartureStatus @default(open)
@@ -156,7 +180,16 @@ model Booking {
   customerName    String
   phone           String
   email           String?
+  // Every body on the coach, adults and children together. This is what
+  // the seat maths counts, so a child occupies a seat exactly like an
+  // adult does and a full coach cannot be oversold by bringing kids.
   travellerCount  Int
+  // How many of travellerCount are children. Adults are the difference.
+  // Stored rather than derived from the children rows so the pricing
+  // and the seat count never disagree with each other.
+  childCount      Int           @default(0)
+  // Adult names only. Children are rows in BookingChild, because they
+  // carry an age and a gender as well.
   travellerNames  String[]
   specialRequests String?
 
@@ -178,6 +211,7 @@ model Booking {
   updatedAt       DateTime      @updatedAt
 
   payments        Payment[]
+  children        BookingChild[]
 
   // Matches the availability query in lib/availability.ts exactly. That
   // query runs on every trip detail page view.
@@ -187,37 +221,78 @@ model Booking {
 }
 
 model Payment {
-  id                String        @id @default(cuid())
-  bookingId         String
-  booking           Booking       @relation(fields: [bookingId], references: [id])
+  id             String        @id @default(cuid())
+  bookingId      String
+  booking        Booking       @relation(fields: [bookingId], references: [id])
 
-  amount            Int           // whole rupees
-  method            String        @default("razorpay")
-  status            PaymentStatus @default(created)
+  // What we ASKED for, computed server-side from the Departure row.
+  amount         Int           // whole rupees
+  // What actually ARRIVED, typed in by an admin reading the bank
+  // statement. Never assumed equal to amount: several UPI apps let the
+  // payer edit the figure in a deep link before paying.
+  amountReceived Int?          // whole rupees
 
-  razorpayOrderId   String?       @unique
-  razorpayPaymentId String?       @unique
+  method         PaymentMethod @default(upi)
+  status         PaymentStatus @default(claimed)
 
-  // Set when the webhook finds the trip oversold and refunds
-  // automatically. Without this the refund cannot be reconciled against
-  // the Razorpay dashboard. One refund per payment is all this business
-  // needs; if partial refunds are ever required, move these three fields
-  // to their own model.
-  razorpayRefundId  String?       @unique
-  refundedAmount    Int           @default(0) // whole rupees
-  refundedAt        DateTime?
+  // The 12 digit UTR from her payment app. UNIQUE, and that uniqueness
+  // is the main anti-fraud control in this whole flow: it is what stops
+  // one real payment being claimed against two different bookings.
+  upiRef         String?       @unique
+  // The name on the transfer. Does not have to match the booking; a
+  // husband or a friend often pays. It is there to help an admin match
+  // a line on a statement to a booking.
+  payerName      String?
+  // Free text from an admin recording a payment by hand: "collected at
+  // the pickup point", "paid by her sister". The thing she will want
+  // when a customer disputes what she paid months later.
+  note           String?
 
-  // Razorpay's own reason string when status is `failed`, saved so a
-  // failed payment can be explained to the customer.
-  failureReason     String?
+  claimedAt      DateTime      @default(now())
+  verifiedBy     String?       // admin email
+  verifiedAt     DateTime?
+  rejectedReason String?
 
-  // The full webhook or order payload, kept for debugging a disputed
-  // payment months later.
-  rawPayload        Json?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 
-  recordedBy        String?
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
+  @@index([bookingId])
+  // The verification queue reads by status and nothing else.
+  @@index([status])
+}
+
+// One row per attempt on the claim endpoint, used to rate limit it.
+//
+// A table rather than a counter in memory, because the site runs on a
+// host that may start several instances and throws them away freely:
+// an in-memory limit there resets constantly and protects nothing. It
+// also leaves a trail an admin can look at after somebody has been
+// spraying UTRs.
+model ClaimAttempt {
+  id        String   @id @default(cuid())
+  // Either an ip address or a booking reference. Both are limited.
+  key       String
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
+}
+
+// One row per child on a booking. A row rather than a Json blob,
+// because the client reads these at a pickup point: she needs a name
+// and an age she can see in a table, and a count she can total.
+model BookingChild {
+  id        String      @id @default(cuid())
+  bookingId String
+  booking   Booking     @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  name      String
+  // Whole years. Ten or below is a child here; the booking route
+  // refuses anything above that rather than quietly charging the
+  // child price for a fifteen year old.
+  age       Int
+  gender    ChildGender
+
+  createdAt DateTime    @default(now())
 
   @@index([bookingId])
 }

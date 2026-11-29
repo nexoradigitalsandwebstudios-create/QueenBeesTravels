@@ -8,13 +8,19 @@
 //                 - seatsConfirmed
 //                 - seats held by pending bookings that have not expired
 //
-// A pending booking holds its seats for SEAT_HOLD_MINUTES while the
+// A pending booking holds its seats for PENDING_HOLD_MINUTES while the
 // customer pays. Once expiresAt is in the past the hold counts for
 // nothing and the seats are available again, with no cleanup job needed.
 
 import { prisma } from "@/lib/prisma";
-import { SEAT_HOLD_MINUTES } from "@/lib/constants";
-import type { Prisma } from "@/generated/prisma/client";
+import { PENDING_HOLD_MINUTES } from "@/lib/constants";
+import type { BookingStatus, Prisma } from "@/generated/prisma/client";
+
+// The two statuses that hold a seat without having paid for it. Listed
+// once, used by both queries below, because the batch version and the
+// locked version disagreeing about what a hold is would be an oversell
+// nobody could reproduce.
+const HOLDING_STATUSES: BookingStatus[] = ["pending", "payment_claimed"];
 
 export type DepartureAvailability = {
   departureId: string;
@@ -31,7 +37,7 @@ export type DepartureAvailability = {
 // the booking, not when creating the Razorpay order, so the clock starts
 // at the moment the seats are actually claimed.
 export function seatHoldExpiresAt(): Date {
-  return new Date(Date.now() + SEAT_HOLD_MINUTES * 60 * 1000);
+  return new Date(Date.now() + PENDING_HOLD_MINUTES * 60 * 1000);
 }
 
 function buildAvailability(
@@ -86,7 +92,12 @@ export async function getAvailabilityForDepartures(
     by: ["departureId"],
     where: {
       departureId: { in: departureIds },
-      status: "pending",
+      // BOTH holds, not just pending. A woman who has claimed a payment
+      // is waiting on a human to check it, and her seat is hers for as
+      // long as that takes. Counting only `pending` here would sell the
+      // same seat to somebody else while an admin was still reading the
+      // bank statement.
+      status: { in: HOLDING_STATUSES },
       expiresAt: { gt: now },
     },
     _sum: { travellerCount: true },
@@ -174,7 +185,7 @@ export async function getDepartureAvailabilityForUpdate(
   const holds = await tx.booking.aggregate({
     where: {
       departureId,
-      status: "pending",
+      status: { in: HOLDING_STATUSES },
       expiresAt: { gt: now },
       ...(excludeBookingId ? { id: { not: excludeBookingId } } : {}),
     },

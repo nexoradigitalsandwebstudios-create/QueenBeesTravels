@@ -135,6 +135,11 @@ const SETTABLE_KEYS = [
   "google_review_count",
   "instagram_followers",
   "instagram_images",
+  "story_images",
+  "hero_images",
+  "hero_images_mobile",
+  "about_heading",
+  "about_body",
 ];
 
 export async function saveSiteSettings(

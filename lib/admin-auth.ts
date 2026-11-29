@@ -60,12 +60,20 @@ export async function getSignedInAdmin(): Promise<SignedInAdmin | null> {
   return { adminUserId: session.adminUserId, email: session.email };
 }
 
-// Checks an email and password against the AdminUser table.
+// Checks an identifier and password against the AdminUser table.
 //
-// Returns null for BOTH an unknown email and a wrong password, and
-// compares against a dummy hash when the email is unknown. Without that
-// dummy comparison an unknown email returns measurably faster than a
-// known one, which tells an attacker which addresses are real.
+// The column is called `email` but it holds whatever the admin signs in
+// with, and that is allowed to be a plain username: the local admin is
+// "admin". Nothing in this codebase ever sends mail, so the column is
+// an identifier, not an address. It is trimmed and lowercased on the
+// way in so "Admin " and "admin" are the same account; the same
+// normalisation has to be applied anywhere else that writes it, which
+// today is the seed and lib/admin-account-actions.ts.
+//
+// Returns null for BOTH an unknown identifier and a wrong password, and
+// compares against a dummy hash when the identifier is unknown. Without
+// that dummy comparison an unknown one returns measurably faster than a
+// known one, which tells an attacker which accounts are real.
 //
 // There is no public signup. Admins are created by the seed or by hand.
 export async function verifyAdminCredentials(

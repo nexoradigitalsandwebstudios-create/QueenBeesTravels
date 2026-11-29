@@ -8,6 +8,8 @@
 
 import {
   BookingStatus,
+  PaymentMethod,
+  PaymentStatus,
   DepartureStatus,
   TripType,
 } from "@/generated/prisma/enums";
@@ -22,7 +24,7 @@ import {
 // If the client wants to edit any of it without a deploy, these move to
 // a SiteSettings table in Phase 5. Right now they change about once a
 // year, so a constant is honest.
-export const BUSINESS_NAME = "Queen Bees Travels";
+export const BUSINESS_NAME = "Queen Bees";
 export const BUSINESS_TAGLINE = "Her Travel Partner";
 export const BUSINESS_DESCRIPTION =
   "An exclusive ladies-only travel group based in Trivandrum, running weekend getaways, All-India journeys and international trips since 2019.";
@@ -35,8 +37,20 @@ export const BUSINESS_FOUNDED_YEAR = 2019;
 // because it is the single most argued-over text on the site and the
 // client will want it changed. Phase 5 can move these to a SiteSettings
 // table so she can edit them herself without a deploy.
-export const HERO_HEADLINE_LEAD = "You belong out there.";
-export const HERO_HEADLINE_TAIL = "And you belong with us.";
+// The hero wordmark, in three pieces because each is set differently:
+// the eyebrow letterspaced between two gold rules, the lead in deep
+// wine caps, the tail in gold italic. Splitting it here keeps the
+// component about layout and this about words.
+export const HERO_EYEBROW = "Explore";
+export const HERO_HEADLINE_LEAD = "Unexplored &";
+export const HERO_HEADLINE_TAIL = "Exotic Places";
+
+// The story band under the hero.
+export const STORY_HEADLINE = "Every Journey Has a Story";
+export const STORY_LINES = [
+  "Thousands of memories. Countless friendships.",
+  "One beautiful journey called Queen Bees.",
+];
 export const HERO_SUBHEAD =
   "Since 2019, women have been joining us for weekend escapes, journeys across India and trips abroad. We pick you up in Trivandrum and drop you back, so all you have to do is come.";
 
@@ -58,7 +72,7 @@ export const BUSINESS_ADDRESS_LINES = [
 // Built from the address rather than a saved place id, so correcting the
 // address above also corrects the map link and the two cannot drift.
 export const BUSINESS_MAP_URL = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-  `Queen Bees Travels, ${BUSINESS_ADDRESS_LINES.join(", ")}`,
+  `${BUSINESS_NAME}, ${BUSINESS_ADDRESS_LINES.join(", ")}`,
 )}`;
 
 export const BUSINESS_OPENING_HOURS = "Opens 9 am, closes 6 pm";
@@ -69,14 +83,26 @@ export const BUSINESS_OPENING_HOURS = "Opens 9 am, closes 6 pm";
 // A pending booking holds its seats for this long while the customer
 // pays. After this the hold lapses and the seats are available again.
 // See lib/availability.ts for how this is applied.
-export const SEAT_HOLD_MINUTES = 15;
+// Two hold windows, because the two waits are nothing alike.
+//
+// PENDING is a woman with her phone out, about to pay. Half an hour is
+// generous for that and keeps a seat from sitting idle.
+//
+// CLAIMED is a woman who HAS paid and is waiting on a human to read a
+// bank statement. That human may be asleep. Expiring her seat overnight
+// would release a seat somebody has already paid for, which is the
+// worst thing this system could do, so it is two days.
+export const PENDING_HOLD_MINUTES = 30;
+export const CLAIMED_HOLD_HOURS = 48;
 
 // Razorpay works in paise. We store whole rupees everywhere else and
 // multiply by this only when calling their API.
 export const PAISE_PER_RUPEE = 100;
 
 // Every booking reference starts with this, so a reference is
-// recognisable in a WhatsApp message: QB-7F3K2M
+// recognisable in a WhatsApp message rather than looking like a stray
+// number: QB482913. Six digits follow it and there is no hyphen; see
+// lib/booking-reference.ts for why.
 export const BOOKING_REF_PREFIX = "QB";
 
 // ---------------------------------------------------------------------
@@ -101,10 +127,27 @@ export const DEPARTURE_STATUS_LABELS: Record<DepartureStatus, string> = {
 
 export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {
   pending: "Awaiting payment",
-  confirmed: "Confirmed",
+  payment_claimed: "Payment to check",
+  partial: "Part paid",
+  paid: "Paid",
+  rejected: "Payment rejected",
   cancelled: "Cancelled",
   expired: "Hold expired",
-  refunded: "Refunded",
+};
+
+// The one the client works from. Everything in it is a customer saying
+// she has paid and nobody having checked yet, so it is the screen that
+// must not grow a backlog.
+export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
+  claimed: "To check",
+  verified: "Verified",
+  rejected: "Rejected",
+};
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  upi: "UPI",
+  cash: "Cash",
+  bank_transfer: "Bank transfer",
 };
 
 // ---------------------------------------------------------------------
@@ -143,3 +186,25 @@ export const MONTH_NAMES = [
 // Below this many seats left, the trip detail page shows an urgency note
 // instead of a plain number.
 export const LOW_SEAT_WARNING_THRESHOLD = 4;
+
+// A child for pricing purposes. Eleven and over pays the adult fare.
+// The booking route refuses an age above this rather than quietly
+// charging the child price for a teenager, and the form says so.
+export const MAX_CHILD_AGE = 10;
+
+// Five and under travels FREE, at the client's instruction, and
+// gender makes no difference to it.
+//
+// Free is about the FARE and nothing else. A five year old still takes
+// a seat on the coach: she is still inside travellerCount, so the
+// capacity maths, the row lock and the oversell protection do not know
+// anything has changed. Taking her out of the seat count to save the
+// client a fare would be how a coach ends up with more bodies than
+// seats at a pickup point.
+//
+// There are therefore THREE fares, not two:
+//
+//     0 to FREE_CHILD_AGE_LIMIT   free, takes a seat
+//     6 to MAX_CHILD_AGE          the departure's child fare
+//     MAX_CHILD_AGE + 1 and over  the adult fare
+export const FREE_CHILD_AGE_LIMIT = 5;

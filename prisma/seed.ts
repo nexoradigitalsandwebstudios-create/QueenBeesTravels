@@ -19,14 +19,35 @@ import { SEED_TRIPS } from "./seed-trips";
 import {
   SEED_FAQS,
   SEED_INSTAGRAM_IMAGES,
+  SEED_STORY_IMAGES,
+  SEED_HERO_IMAGES,
+  SEED_ABOUT_BODY,
+  SEED_ABOUT_HEADING,
+  SEED_HERO_IMAGES_MOBILE,
   SEED_REVIEWS,
   SEED_SITE_SETTINGS,
 } from "./seed-content";
 
 // Local development only. Override with SEED_ADMIN_EMAIL and
 // SEED_ADMIN_PASSWORD for anything that is not a throwaway database.
-const DEV_ADMIN_EMAIL = "admin@queenbees.local";
-const DEV_ADMIN_PASSWORD = "queenbees-dev-only";
+//
+// "admin" / "admin", at the owner's request, so there is nothing to
+// look up when signing in locally. Two things make that safe here and
+// unsafe anywhere else, and both are enforced below rather than
+// trusted: refuseToSeedRemoteDatabase() stops this file reaching any
+// host that is not localhost, and seedAdminUser() refuses to write
+// this password when NODE_ENV is production.
+//
+// It is deliberately SHORTER than the minimum the change-credentials
+// form enforces (lib/admin-account-actions.ts, 8 characters). The
+// seed writes the row directly, so it does not go through that check.
+// The form is what the client will use for a real password, and it
+// should not be loosened to match a developer's convenience.
+//
+// The email column holds a plain "admin" rather than an address. That
+// is why the login accepts a username: see app/api/admin/login.
+const DEV_ADMIN_EMAIL = "admin";
+const DEV_ADMIN_PASSWORD = "admin";
 
 const BCRYPT_ROUNDS = 12;
 
@@ -105,6 +126,19 @@ async function seedAdminUser() {
     update: { passwordHash },
     create: { email, passwordHash },
   });
+
+  // The dev admin used to be "admin@queenbees.local". Seeding over a
+  // database that still has it would leave TWO admins, and the old one
+  // still answers to the password published in an earlier version of
+  // this file. Named explicitly rather than "delete everything that is
+  // not the current email", because a deleteMany with a negated filter
+  // here would remove a real account somebody added by hand.
+  const superseded = await prisma.adminUser.deleteMany({
+    where: { email: "admin@queenbees.local", NOT: { email } },
+  });
+  if (superseded.count > 0) {
+    console.log("[seed] removed the superseded admin@queenbees.local admin");
+  }
 
   console.log(`[seed] admin: ${email} (password is in prisma/seed.ts)`);
 }
@@ -262,7 +296,58 @@ async function seedSiteSettings() {
     },
   });
 
-  console.log(`[seed] site settings: ${SEED_SITE_SETTINGS.length + 1}`);
+  await prisma.siteSetting.upsert({
+    where: { key: "story_images" },
+    update: {},
+    create: {
+      key: "story_images",
+      value: SEED_STORY_IMAGES.join(","),
+      label: "Story strip photos, comma separated paths under /images.",
+    },
+  });
+
+  await prisma.siteSetting.upsert({
+    where: { key: "hero_images" },
+    update: {},
+    create: {
+      key: "hero_images",
+      value: SEED_HERO_IMAGES.join(","),
+      label: "Hero slideshow photos, comma separated paths under /images.",
+    },
+  });
+
+  await prisma.siteSetting.upsert({
+    where: { key: "hero_images_mobile" },
+    update: {},
+    create: {
+      key: "hero_images_mobile",
+      value: SEED_HERO_IMAGES_MOBILE.join(","),
+      label:
+        "Phone version of each hero photo, paired with the list above by position. Leave an entry blank to reuse the wide one.",
+    },
+  });
+
+  await prisma.siteSetting.upsert({
+    where: { key: "about_heading" },
+    update: {},
+    create: {
+      key: "about_heading",
+      value: SEED_ABOUT_HEADING,
+      label: "About us heading.",
+    },
+  });
+
+  await prisma.siteSetting.upsert({
+    where: { key: "about_body" },
+    update: {},
+    create: {
+      key: "about_body",
+      value: SEED_ABOUT_BODY,
+      label: "About us wording. Leave a blank line between paragraphs.",
+    },
+  });
+
+  console.log(`[seed] site settings: ${SEED_SITE_SETTINGS.length + 3}`);
 }
 
 async function main() {

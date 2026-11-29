@@ -12,6 +12,7 @@ import {
   BOOKING_STATUS_FILTERS,
   getAdminBookings,
 } from "@/lib/admin-bookings";
+import { expireLapsedBookings } from "@/lib/expire-lapsed-bookings";
 
 // Excel interprets a leading =, +, - or @ as a formula, so a crafted
 // name could run something when the file is opened. Prefixing with an
@@ -50,6 +51,11 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Sign in first." }, { status: 401 });
     }
 
+    // The export is normally downloaded from the bookings page, which
+    // has just swept. This is for the case where someone keeps the
+    // download url and opens it directly a month later.
+    await expireLapsedBookings();
+
     const url = new URL(request.url);
     const requestedStatus = url.searchParams.get("status");
 
@@ -73,7 +79,10 @@ export async function GET(request: Request) {
       "Departs",
       "Returns",
       "Travellers",
+      "Adults",
+      "Children",
       "Traveller names",
+      "Children (name, age, girl or boy)",
       "Total (rupees)",
       "Paid (rupees)",
       "Balance (rupees)",
@@ -94,7 +103,12 @@ export async function GET(request: Request) {
         formatDate(booking.departure.startDate),
         formatDate(booking.departure.endDate),
         booking.travellerCount,
+        booking.travellerCount - booking.childCount,
+        booking.childCount,
         booking.travellerNames.join("; "),
+        booking.children
+          .map((child) => `${child.name} (${child.age}, ${child.gender})`)
+          .join("; "),
         booking.totalAmount,
         booking.amountPaid,
         booking.totalAmount - booking.amountPaid,

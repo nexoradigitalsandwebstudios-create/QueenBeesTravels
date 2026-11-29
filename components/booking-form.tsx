@@ -3,8 +3,15 @@
 import { useState } from "react";
 
 import { formatRupees } from "@/lib/money";
-import { openRazorpayCheckout } from "@/lib/razorpay-checkout";
-import { PAISE_PER_RUPEE, SEAT_HOLD_MINUTES } from "@/lib/constants";
+import { countPayingChildren } from "@/lib/booking-fare-preview";
+import { PENDING_HOLD_MINUTES } from "@/lib/constants";
+import { BookingHeldNotice } from "@/components/booking-held-notice";
+import { BookingPaymentStep } from "@/components/booking-payment-step";
+import {
+  BookingChildrenFields,
+  emptyChild,
+  type BookingChild,
+} from "@/components/booking-children-fields";
 
 type BookingFormProps = {
   departureId: string;
@@ -12,25 +19,93 @@ type BookingFormProps = {
   availableSeats: number;
   pricePerPerson: number;
   advancePerPerson: number;
+  // Null means this departure does not take children. The whole
+  // children section is then hidden rather than shown and refused.
+  childPricePerPerson: number | null;
+  childAdvancePerPerson: number | null;
 };
 
-type Stage = "form" | "working" | "done";
+// form -> working -> pay -> claimed. "pay" is the new middle: the
+// booking exists and holds seats, and she has somewhere to pay but has
+// not told us she has.
+type Stage = "form" | "working" | "pay" | "claimed";
+
+type PaymentRequest = {
+  bookingRef: string;
+  amountRupees: number;
+  upiLink: string;
+  upiQrDataUrl: string;
+};
 
 export function BookingForm(props: BookingFormProps) {
   const [stage, setStage] = useState<Stage>("form");
   const [error, setError] = useState<string | null>(null);
   const [bookingRef, setBookingRef] = useState<string | null>(null);
+  const [paymentRequest, setPaymentRequest] = useState<PaymentRequest | null>(null);
 
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [travellerCount, setTravellerCount] = useState(1);
   const [travellerNames, setTravellerNames] = useState<string[]>([]);
+  const [childRows, setChildRows] = useState<BookingChild[]>([]);
   const [specialRequests, setSpecialRequests] = useState("");
 
   const maxSeats = Math.min(props.availableSeats, 10);
-  const advanceDue = props.advancePerPerson * travellerCount;
-  const total = props.pricePerPerson * travellerCount;
+
+  // Children are counted inside travellerCount, so the adults are what
+  // is left. The same split the server does, for the same reason: the
+  // price shown here has to match the price charged there.
+  const childCount = childRows.length;
+  const adultCount = travellerCount - childCount;
+
+  const takesChildren =
+    props.childPricePerPerson !== null && props.childAdvancePerPerson !== null;
+
+  // Only the children who will actually be charged. Five and under
+  // travels free, so the party size and the number of fares are no
+  // longer the same number. countPayingChildren uses the same rule
+  // the server will, which is the point of it living in lib.
+  const payingChildCount = countPayingChildren(childRows);
+
+  const advanceDue =
+    props.advancePerPerson * adultCount +
+    (props.childAdvancePerPerson ?? 0) * payingChildCount;
+  const total =
+    props.pricePerPerson * adultCount +
+    (props.childPricePerPerson ?? 0) * payingChildCount;
+
+  // Dropping the party size has to drop any children that no longer
+  // fit, or the form would claim more children than travellers and the
+  // server would refuse the booking with nothing on screen to explain
+  // it. One adult always stays.
+  function changeTravellerCount(nextCount: number) {
+    setTravellerCount(nextCount);
+    setChildRows((previous) => previous.slice(0, Math.max(nextCount - 1, 0)));
+  }
+
+  function changeChildCount(nextCount: number) {
+    setChildRows((previous) => {
+      const next = previous.slice(0, nextCount);
+      while (next.length < nextCount) {
+        next.push(emptyChild());
+      }
+      return next;
+    });
+
+    // A child is a traveller too. Asking for more children than the
+    // party can hold beside one adult grows the party, rather than
+    // leaving a form that looks filled in and is refused on submit.
+    setTravellerCount((current) => Math.max(current, nextCount + 1));
+  }
+
+  function changeChild(index: number, child: BookingChild) {
+    setChildRows((previous) => {
+      const next = [...previous];
+      next[index] = child;
+      return next;
+    });
+  }
 
   function updateTravellerName(index: number, value: string) {
     setTravellerNames((previous) => {
@@ -58,8 +133,13 @@ export function BookingForm(props: BookingFormProps) {
           email,
           travellerCount,
           travellerNames: travellerNames
-            .slice(0, travellerCount)
+            .slice(0, Math.max(adultCount - 1, 0))
             .filter((name) => name.trim().length > 0),
+          children: childRows.map((child) => ({
+            name: child.name.trim(),
+            age: child.age,
+            gender: child.gender,
+          })),
           specialRequests,
         }),
       });
@@ -72,35 +152,14 @@ export function BookingForm(props: BookingFormProps) {
         return;
       }
 
-      const result = await openRazorpayCheckout({
-        razorpayKeyId: created.razorpayKeyId,
-        razorpayOrderId: created.razorpayOrderId,
-        amountInPaise: created.amountDueRupees * PAISE_PER_RUPEE,
-        tripTitle: props.tripTitle,
-        bookingRef: created.bookingRef,
-        customerName,
-        phone,
-        email: email || undefined,
-      });
-
-      if (!result) {
-        setError(
-          `You closed the payment window. Your seats are held for ${SEAT_HOLD_MINUTES} minutes, so you can try again.`,
-        );
-        setStage("form");
-        return;
-      }
-
-      // Tells the customer honestly whether the payment went through.
-      // The booking is only actually confirmed by the webhook.
-      await fetch("/api/payments/verify", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(result),
-      });
-
       setBookingRef(created.bookingRef);
-      setStage("done");
+      setPaymentRequest({
+        bookingRef: created.bookingRef,
+        amountRupees: created.amountDueRupees,
+        upiLink: created.upiLink,
+        upiQrDataUrl: created.upiQrDataUrl,
+      });
+      setStage("pay");
     } catch (submitError) {
       setError(
         submitError instanceof Error
@@ -111,21 +170,20 @@ export function BookingForm(props: BookingFormProps) {
     }
   }
 
-  if (stage === "done" && bookingRef) {
+  if (stage === "pay" && paymentRequest) {
     return (
-      <div className="rounded-2xl border border-leaf-300 bg-leaf-50 p-6">
-        <h2 className="text-2xl text-leaf-700">Payment received</h2>
-        <p className="mt-3 text-text">
-          Your booking reference is{" "}
-          <strong className="font-display text-xl">{bookingRef}</strong>. Keep
-          it somewhere safe, and quote it if you message us.
-        </p>
-        <p className="mt-3 text-text-muted">
-          We will send you the trip details on WhatsApp shortly. If you do not
-          hear from us within a day, message us with that reference.
-        </p>
-      </div>
+      <BookingPaymentStep
+        bookingRef={paymentRequest.bookingRef}
+        amountRupees={paymentRequest.amountRupees}
+        upiLink={paymentRequest.upiLink}
+        upiQrDataUrl={paymentRequest.upiQrDataUrl}
+        onClaimed={() => setStage("claimed")}
+      />
     );
+  }
+
+  if (stage === "claimed" && bookingRef) {
+    return <BookingHeldNotice bookingRef={bookingRef} />;
   }
 
   const busy = stage === "working";
@@ -180,11 +238,14 @@ export function BookingForm(props: BookingFormProps) {
 
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-semibold text-text-strong">
-            How many of you
+            How many of you{" "}
+            <span className="font-normal text-text-muted">
+              (children included)
+            </span>
           </span>
           <select
             value={travellerCount}
-            onChange={(e) => setTravellerCount(Number(e.target.value))}
+            onChange={(e) => changeTravellerCount(Number(e.target.value))}
             className="min-h-12 rounded-xl border border-ink-300 bg-surface px-4"
           >
             {Array.from({ length: maxSeats }, (_, index) => index + 1).map(
@@ -198,13 +259,27 @@ export function BookingForm(props: BookingFormProps) {
         </label>
       </div>
 
-      {travellerCount > 1 ? (
+      {/* Shown as soon as the date takes children and there is room for
+          an adult and a child, NOT once the party is already bigger
+          than one. A mother booking herself and her daughter picks
+          "Just me", thinking of herself, and would never have found
+          this otherwise. Choosing children grows the party instead. */}
+      {takesChildren && maxSeats > 1 ? (
+        <BookingChildrenFields
+          childRows={childRows}
+          maxChildren={maxSeats - 1}
+          onCountChange={changeChildCount}
+          onChildChange={changeChild}
+        />
+      ) : null}
+
+      {adultCount > 1 ? (
         <fieldset className="rounded-xl border border-border p-4">
           <legend className="px-2 text-sm font-semibold text-text-strong">
             Who is travelling with you
           </legend>
           <div className="mt-2 grid gap-3 sm:grid-cols-2">
-            {Array.from({ length: travellerCount - 1 }, (_, index) => (
+            {Array.from({ length: adultCount - 1 }, (_, index) => (
               <input
                 key={index}
                 placeholder={`Traveller ${index + 2}`}
@@ -245,7 +320,7 @@ export function BookingForm(props: BookingFormProps) {
         </p>
         <p className="mt-2 text-xs text-text-muted">
           The rest is payable to us before the trip. Your seats are held for{" "}
-          {SEAT_HOLD_MINUTES} minutes while you pay.
+          {PENDING_HOLD_MINUTES} minutes while you pay.
         </p>
       </div>
 

@@ -42,9 +42,16 @@ function filesGitCanSee(): string[] {
 }
 
 const RULES: { name: string; pattern: RegExp }[] = [
-  // A real Razorpay key id. The placeholder in .env.example is allowed
-  // by the exception below.
-  { name: "Razorpay key id", pattern: /\brzp_(test|live)_[A-Za-z0-9]{10,}\b/ },
+  // A real UPI payee address. The payee is read from the environment
+  // on the server and must never be written into a tracked file: a VPA
+  // in the repository is a VPA somebody can change in a pull request,
+  // and real money would follow it. The placeholder in .env.example is
+  // allowed by the exception below.
+  {
+    name: "UPI payee address (VPA)",
+    pattern:
+      /[a-zA-Z0-9][a-zA-Z0-9._-]{2,}@(ok[a-z]+|[a-z]{2,}bank|upi|ybl|paytm|apl|axl|ibl|sbi)/,
+  },
   // A Postgres or Prisma connection string carrying a password.
   {
     name: "database url with credentials",
@@ -67,8 +74,6 @@ const ALLOWED = [
   // Documentation showing the SHAPE of a url with the password elided,
   // as in `postgresql://user:...@host`. Three dots is never a password.
   /:\.\.\.@/,
-  /test_key_secret_abc123/,
-  /test_webhook_secret_xyz789/,
   // A connection string pointing at localhost. The local database sits
   // on this machine behind this machine's own login, so there is
   // nothing in it to steal and nothing to rotate. Hardcoding the
@@ -76,7 +81,7 @@ const ALLOWED = [
   // changes, and a stale exception gets widened rather than fixed.
   // A remote host never matches this and is never let through.
   /:\/\/[^\s"'@]+@(localhost|127\.0\.0\.1|\[::1\]):/,
-  /not-the-real-secret/,
+  /REPLACE_ME@/,
 ];
 
 function main() {

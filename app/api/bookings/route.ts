@@ -1,82 +1,39 @@
-// Creates a pending booking and a Razorpay order.
+// Creates a PENDING booking and hands back a UPI link to pay it.
 //
-// THE AMOUNT IS NEVER READ FROM THE REQUEST. The client sends a
-// departure id and a number of travellers, nothing else about money.
-// The price is looked up from the Departure row and multiplied here. A
-// client-supplied amount is an exploit, so the schema below does not
-// even have a field for one: an amount in the body is silently dropped
-// rather than trusted.
+// No Payment row is written here and no money moves. Nothing in this
+// file confirms anything: under manual UPI a human does that, in
+// lib/verify-payment.ts, possibly tomorrow morning.
+//
+// The request shape and what it means live in lib/booking-request.ts.
+// The amount is never read from the request; see rule 1 there.
 
 import { NextResponse } from "next/server";
-import { z } from "zod";
 
 import { prisma } from "@/lib/prisma";
-import { getRazorpay, getRazorpayPublicKeyId } from "@/lib/razorpay";
-import { rupeesToPaise } from "@/lib/money";
+import { parseBookingRequest } from "@/lib/booking-request";
 import { computeBookingCharge } from "@/lib/booking-pricing";
 import { generateBookingReference } from "@/lib/booking-reference";
 import {
   getDepartureAvailabilityForUpdate,
   seatHoldExpiresAt,
 } from "@/lib/availability";
-import { SEAT_HOLD_MINUTES } from "@/lib/constants";
-
-const MAX_TRAVELLERS_PER_BOOKING = 10;
-
-const bookingRequestSchema = z.object({
-  departureId: z.string().min(1, "departureId is required"),
-  customerName: z.string().trim().min(2, "Please enter your name").max(120),
-  // Indian mobile numbers, with or without +91. Kept deliberately loose:
-  // rejecting a real customer's number is more expensive than accepting
-  // an odd one the client can ring and check.
-  phone: z
-    .string()
-    .trim()
-    .regex(/^(\+?91[\s-]?)?[6-9]\d{9}$/, "Enter a 10 digit mobile number"),
-  email: z.union([z.string().trim().email(), z.literal("")]).optional(),
-  travellerCount: z.coerce
-    .number()
-    .int()
-    .min(1, "At least one traveller")
-    .max(MAX_TRAVELLERS_PER_BOOKING),
-  travellerNames: z.array(z.string().trim().min(1)).max(
-    MAX_TRAVELLERS_PER_BOOKING,
-  ),
-  specialRequests: z.string().trim().max(1000).optional(),
-});
-
-function isDevelopment() {
-  return process.env.NODE_ENV !== "production";
-}
+import { PENDING_HOLD_MINUTES } from "@/lib/constants";
+import { buildPaymentRequest } from "@/lib/upi-payee";
 
 export async function POST(request: Request) {
   let bookingRef = "unassigned";
 
   try {
-    const body = await request.json();
-    const parsed = bookingRequestSchema.safeParse(body);
+    const parsed = parseBookingRequest(await request.json());
 
-    if (!parsed.success) {
-      console.warn("[booking] validation failed:", parsed.error.issues);
+    if (!parsed.ok) {
       return NextResponse.json(
-        {
-          error: "Please check the details and try again.",
-          // Validation detail only in development. In production it
-          // would tell an attacker the exact shape of the API.
-          issues: isDevelopment() ? parsed.error.issues : undefined,
-        },
+        { error: parsed.error, issues: parsed.issues },
         { status: 400 },
       );
     }
 
-    const input = parsed.data;
-
-    if (input.travellerNames.length > input.travellerCount) {
-      return NextResponse.json(
-        { error: "More traveller names than travellers." },
-        { status: 400 },
-      );
-    }
+    const { input, adultCount, childCount } = parsed;
 
     // Everything that decides money or seats happens inside one
     // transaction with the departure row locked. Two people asking for
@@ -100,6 +57,8 @@ export async function POST(request: Request) {
           startDate: true,
           pricePerPerson: true,
           advanceAmount: true,
+          childPricePerPerson: true,
+          childAdvanceAmount: true,
           trip: { select: { title: true } },
         },
       });
@@ -119,24 +78,48 @@ export async function POST(request: Request) {
         };
       }
 
-      // RULE 1. Both figures come from the database row, never from the
+      // A null child price means this departure does not take children,
+      // which is not the same as taking them free. Caught here so the
+      // customer gets a 400 that says what to do, rather than the throw
+      // inside computeBookingCharge becoming an opaque 500.
+      if (
+        childCount > 0 &&
+        (departure.childPricePerPerson === null ||
+          departure.childAdvanceAmount === null)
+      ) {
+        return { kind: "no_child_price" as const };
+      }
+
+      // RULE 1. Every price comes from the database row, never from the
       // request. RULE 7: whole rupees here, paise only at the Razorpay
       // call below. See lib/booking-pricing.ts.
       const { totalAmount, advanceDue } = computeBookingCharge({
         pricePerPerson: departure.pricePerPerson,
         advanceAmount: departure.advanceAmount,
-        travellerCount: input.travellerCount,
+        childPricePerPerson: departure.childPricePerPerson,
+        childAdvanceAmount: departure.childAdvanceAmount,
+        adultCount,
+        // The ages, not the count: five and under travels free, so
+        // the fare cannot be worked out from a number of children.
+        childAges: input.children.map((child) => child.age),
       });
+
+      // Awaited: picking a reference now checks the database for one
+      // nothing else is using. Six digits is a smaller space than the
+      // old letter code, so "pick and hope" is no longer good enough.
+      const reference = await generateBookingReference();
 
       const booking = await tx.booking.create({
         data: {
-          bookingRef: generateBookingReference(),
+          bookingRef: reference,
           departureId: departure.id,
           customerName: input.customerName,
           phone: input.phone,
           email: input.email ? input.email : null,
           travellerCount: input.travellerCount,
+          childCount,
           travellerNames: input.travellerNames,
+          children: { create: input.children },
           specialRequests: input.specialRequests ?? null,
           totalAmount,
           amountPaid: 0,
@@ -160,6 +143,19 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "That trip date is no longer available." },
         { status: 404 },
+      );
+    }
+
+    if (created.kind === "no_child_price") {
+      console.warn(
+        `[booking] departure ${input.departureId} has no child price set, so it cannot take ${childCount} child(ren)`,
+      );
+      return NextResponse.json(
+        {
+          error:
+            "This date is not taking children at the moment. Please book adults only, or message us on WhatsApp.",
+        },
+        { status: 409 },
       );
     }
 
@@ -191,71 +187,55 @@ export async function POST(request: Request) {
 
     bookingRef = created.booking.bookingRef;
     console.log(
-      `[booking] ${bookingRef} held ${input.travellerCount} seat(s) on departure ${input.departureId} for ${SEAT_HOLD_MINUTES} minutes, advance due ${created.advanceDue} rupees`,
+      `[booking] ${bookingRef} held ${input.travellerCount} seat(s) on departure ${input.departureId} for ${PENDING_HOLD_MINUTES} minutes, advance due ${created.advanceDue} rupees`,
     );
 
-    // The Razorpay call is outside the transaction on purpose. It is a
-    // network round trip to another company, and holding a row lock
-    // across it would block every other booking on this departure for
-    // as long as Razorpay takes to answer.
+    // No Payment row is written here. Nothing has been claimed yet:
+    // the customer has not paid, and under manual UPI nobody will ever
+    // tell this server that she has. A Payment row now would be a
+    // record of a payment that does not exist. One is written when she
+    // comes back and claims, in /api/payments/claim.
     //
-    // If it fails, the booking above is already holding seats with no
-    // way for anyone to pay for them. Releasing those seats immediately
-    // is better than making the next customer wait out the full hold
-    // for a booking that can never complete.
-    let order;
+    // RULE 2: the link is built HERE, on the server, from the payee in
+    // the environment. The browser receives a finished string it cannot
+    // influence. Building it in the browser, or taking any part of the
+    // payee from the request, would let somebody redirect real money.
+    let payment;
     try {
-      order = await getRazorpay().orders.create({
-        amount: rupeesToPaise(created.advanceDue),
-        currency: "INR",
-        receipt: bookingRef,
-        notes: {
-          bookingRef,
-          trip: created.tripTitle,
-          travellers: String(input.travellerCount),
-        },
+      payment = await buildPaymentRequest({
+        amountRupees: created.advanceDue,
+        bookingRef,
       });
-    } catch (orderError) {
+    } catch (upiError) {
+      // The booking is already holding seats and there is now no way to
+      // pay for them, so release them rather than make the next
+      // customer wait out the full hold for a dead booking.
       await prisma.booking.update({
         where: { id: created.booking.id },
         data: {
           status: "cancelled",
           cancelledAt: new Date(),
           adminNotes:
-            "Cancelled automatically: Razorpay would not create an order, so the customer was never able to pay. Seats released.",
+            "Cancelled automatically: the UPI payee is not configured, so no payment link could be built. Seats released.",
         },
       });
-      console.error(
-        `[booking] ${bookingRef} razorpay order creation failed, seats released:`,
-        orderError,
-      );
+      console.error(`[booking] ${bookingRef} could not build a UPI link:`, upiError);
       return NextResponse.json(
-        { error: "We could not reach the payment provider. Please try again." },
-        { status: 502 },
+        { error: "We could not start a payment just now. Please message us on WhatsApp." },
+        { status: 503 },
       );
     }
 
-    await prisma.payment.create({
-      data: {
-        bookingId: created.booking.id,
-        amount: created.advanceDue,
-        status: "created",
-        razorpayOrderId: order.id,
-      },
-    });
-
     console.log(
-      `[booking] ${bookingRef} razorpay order created: ${order.id} for ${created.advanceDue} rupees`,
+      `[booking] ${bookingRef} UPI link issued for ${created.advanceDue} rupees, hold expires ${created.booking.expiresAt.toISOString()}`,
     );
 
     return NextResponse.json({
       bookingRef,
-      razorpayOrderId: order.id,
-      // Safe to send: the key id is public and the checkout script in
-      // the browser needs it. The key SECRET never leaves the server.
-      razorpayKeyId: getRazorpayPublicKeyId(),
       amountDueRupees: created.advanceDue,
       totalAmountRupees: created.totalAmount,
+      upiLink: payment.upiLink,
+      upiQrDataUrl: payment.upiQrDataUrl,
       expiresAt: created.booking.expiresAt.toISOString(),
     });
   } catch (error) {

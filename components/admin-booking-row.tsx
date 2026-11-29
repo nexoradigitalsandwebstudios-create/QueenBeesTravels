@@ -1,4 +1,5 @@
 import { formatRupees } from "@/lib/money";
+import { AdminBookingPayments } from "@/components/admin-booking-payments";
 import { BOOKING_STATUS_LABELS } from "@/lib/constants";
 import type { AdminBooking } from "@/lib/admin-bookings";
 
@@ -23,11 +24,10 @@ function formatDate(date: Date): string {
 
 export function AdminBookingRow({ booking }: { booking: AdminBooking }) {
   const balance = booking.totalAmount - booking.amountPaid;
-  const payment = booking.payments[0];
 
   return (
     <details className="group border-b border-border last:border-0">
-      <summary className="grid cursor-pointer list-none grid-cols-2 items-center gap-x-4 gap-y-1 px-4 py-4 marker:hidden hover:bg-ink-50 sm:grid-cols-[9rem_1fr_9rem_7rem_6rem]">
+      <summary className="grid cursor-pointer list-none grid-cols-2 items-center gap-x-4 gap-y-1 px-4 py-4 marker:hidden hover:bg-ink-50 sm:grid-cols-[9rem_1fr_11rem_7rem_6rem]">
         <span className="font-mono text-sm font-semibold text-ink-900">
           {booking.bookingRef}
         </span>
@@ -41,8 +41,18 @@ export function AdminBookingRow({ booking }: { booking: AdminBooking }) {
           </span>
         </span>
 
-        <span className="text-sm text-text-muted">
-          {formatDate(booking.departure.startDate)}
+        {/* Both dates, labelled. The list is ordered by when the
+            booking came in, and until this showed that date the only
+            one on screen was the departure, so a correctly sorted list
+            read as though it were in no order at all. "What came in
+            today?" is the question this screen is opened for. */}
+        <span className="text-sm">
+          <span className="block text-text-muted">
+            Departs {formatDate(booking.departure.startDate)}
+          </span>
+          <span className="block text-xs text-text-muted">
+            Booked {formatDate(booking.createdAt)}
+          </span>
         </span>
 
         <span className="text-sm">
@@ -71,9 +81,13 @@ export function AdminBookingRow({ booking }: { booking: AdminBooking }) {
             Contact
           </h3>
           <p className="mt-2">
+            {/* inline-flex and a minimum height, because this is a
+                phone link the client taps to ring a customer while she
+                is standing at a pickup point. As plain text it was 18px
+                tall, which is a miss more often than a hit. */}
             <a
               href={`tel:${booking.phone}`}
-              className="font-semibold text-magenta-700 no-underline hover:underline"
+              className="inline-flex min-h-11 items-center font-semibold text-magenta-700 no-underline hover:underline"
             >
               {booking.phone}
             </a>
@@ -99,6 +113,29 @@ export function AdminBookingRow({ booking }: { booking: AdminBooking }) {
           ) : (
             <p className="mt-2 text-text-muted">No names given</p>
           )}
+          {/* Named individually, with ages, because the client checks
+              these off at the pickup point and a bare count of three
+              children tells her nothing useful there. */}
+          {booking.children.length > 0 ? (
+            <div className="mt-3">
+              <h4 className="font-sans text-xs font-semibold uppercase tracking-[0.14em] text-text-muted">
+                Children ({booking.childCount})
+              </h4>
+              <ul className="mt-2 space-y-0.5">
+                {booking.children.map((child) => (
+                  <li key={child.id}>
+                    {child.name}{" "}
+                    <span className="text-text-muted">
+                      &middot; {child.age}{" "}
+                      {child.age === 1 ? "year" : "years"} &middot;{" "}
+                      {child.gender === "girl" ? "Girl" : "Boy"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
           {booking.specialRequests ? (
             <p className="mt-2 text-text-muted">
               Note: {booking.specialRequests}
@@ -107,23 +144,7 @@ export function AdminBookingRow({ booking }: { booking: AdminBooking }) {
         </div>
 
         <div>
-          <h3 className="font-sans text-xs font-semibold uppercase tracking-[0.14em] text-text-muted">
-            Payment
-          </h3>
-          <p className="mt-2">
-            {formatRupees(booking.amountPaid)} of{" "}
-            {formatRupees(booking.totalAmount)}
-          </p>
-          {payment?.razorpayPaymentId ? (
-            <p className="mt-1 break-all font-mono text-xs text-text-muted">
-              {payment.razorpayPaymentId}
-            </p>
-          ) : null}
-          {payment?.razorpayRefundId ? (
-            <p className="mt-1 break-all font-mono text-xs text-clay-700">
-              refund {payment.razorpayRefundId}
-            </p>
-          ) : null}
+          <AdminBookingPayments booking={booking} />
           {booking.adminNotes ? (
             <p className="mt-2 text-text-muted">{booking.adminNotes}</p>
           ) : null}

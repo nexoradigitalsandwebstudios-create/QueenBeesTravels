@@ -51,20 +51,25 @@ export function AdminSettingsForm({ settings }: { settings: SettingRow[] }) {
       ) : null}
 
       {settings.map((setting) => {
-        // The Instagram strip is a list of paths, which needs room.
-        const isList = setting.key === "instagram_images";
+        // Lists of paths and prose both need room to type in.
+        const needsTextarea =
+          setting.key === "instagram_images" ||
+          setting.key === "story_images" ||
+          setting.key === "hero_images" ||
+          setting.key === "hero_images_mobile" ||
+          setting.key === "about_body";
 
         return (
           <label key={setting.key} className="flex flex-col gap-1.5">
             <span className="text-sm font-semibold text-text-strong">
               {setting.label}
             </span>
-            {isList ? (
+            {needsTextarea ? (
               <textarea
                 name={setting.key}
-                rows={3}
+                rows={setting.key === "about_body" ? 8 : 3}
                 defaultValue={setting.value}
-                className="rounded-xl border border-ink-300 bg-surface px-4 py-3 text-sm"
+                className="min-h-11 rounded-xl border border-ink-300 bg-surface px-4 py-3 text-base sm:text-sm"
               />
             ) : (
               <input

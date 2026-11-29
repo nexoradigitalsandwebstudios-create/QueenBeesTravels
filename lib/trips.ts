@@ -11,7 +11,6 @@ import {
   EMPTY_FILTERS,
   findPriceBand,
   getMonthRange,
-  hasDepartureFilter,
   type TripFilters,
 } from "@/lib/trip-filters";
 import type { Prisma } from "@/generated/prisma/client";
@@ -46,6 +45,9 @@ export type TripDepartureOption = {
   endDate: Date;
   pricePerPerson: number;
   advanceAmount: number;
+  // Null means this departure does not take children.
+  childPricePerPerson: number | null;
+  childAdvanceAmount: number | null;
   totalSeats: number;
   availableSeats: number;
   isSoldOut: boolean;
@@ -87,6 +89,8 @@ export async function getTripBySlug(slug: string) {
       endDate: departure.endDate,
       pricePerPerson: departure.pricePerPerson,
       advanceAmount: departure.advanceAmount,
+      childPricePerPerson: departure.childPricePerPerson,
+      childAdvanceAmount: departure.childAdvanceAmount,
       totalSeats: departure.totalSeats,
       availableSeats: availability?.availableSeats ?? 0,
       isSoldOut: availability?.isSoldOut ?? true,
@@ -110,9 +114,23 @@ export async function getTripsForListing(
     startDate: { gte: now },
   };
 
+  // Whether a month or price filter was ACTUALLY APPLIED to the query
+  // above, which is not the same as whether one was asked for.
+  //
+  // It used to ask hasDepartureFilter(filters) further down, after the
+  // query, and the two disagreed about an unusable value. A month of
+  // "not-a-month" parses to null, so no date narrowing reaches the
+  // query and every trip still matches, but the field was non-null, so
+  // the visibility rule below hid every trip with no dates yet. The
+  // page quietly lost a trip because of a filter it had already
+  // decided to ignore. Set where the narrowing happens, so the two can
+  // no longer drift apart.
+  let departureFilterApplied = false;
+
   if (filters.month) {
     const range = getMonthRange(filters.month);
     if (range) {
+      departureFilterApplied = true;
       departureWhere.startDate = { gte: now, lt: range.end };
       // A month that has already started should show only the days left
       // in it, not days already past.
@@ -125,6 +143,7 @@ export async function getTripsForListing(
   if (filters.priceBandId) {
     const band = findPriceBand(filters.priceBandId);
     if (band) {
+      departureFilterApplied = true;
       departureWhere.pricePerPerson =
         band.maxRupees === null
           ? { gte: band.minRupees }
@@ -208,7 +227,7 @@ export async function getTripsForListing(
   // shown as "Dates coming soon". But if someone asked for December or
   // for trips under ten thousand, a trip with nothing matching is not an
   // answer to that question and should disappear.
-  const visibleItems = hasDepartureFilter(filters)
+  const visibleItems = departureFilterApplied
     ? listItems.filter((item) => item.nextDeparture !== null)
     : listItems;
 

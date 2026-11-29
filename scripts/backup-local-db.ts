@@ -57,20 +57,6 @@ function backupFileName(): string {
   return `local-${date}-${time}.json`;
 }
 
-// Prisma separates "this column is SQL NULL" from "this column holds
-// the JSON value null", and refuses a plain null when inserting into a
-// Json column. A payment with no payload should be SQL NULL, so the key
-// is left out of the file entirely rather than written as null.
-function withoutNullPayload(payment: { rawPayload: unknown }) {
-  if (payment.rawPayload !== null) {
-    return payment;
-  }
-
-  const copy: Record<string, unknown> = { ...payment };
-  delete copy.rawPayload;
-  return copy;
-}
-
 async function main() {
   refuseIfNotLocal();
 
@@ -96,7 +82,7 @@ async function main() {
     itineraryDays: await prisma.itineraryDay.findMany(),
     departures: await prisma.departure.findMany(),
     bookings: await prisma.booking.findMany(),
-    payments: (await prisma.payment.findMany()).map(withoutNullPayload),
+    payments: await prisma.payment.findMany(),
     waitlistEntries: await prisma.waitlistEntry.findMany(),
     enquiries: await prisma.enquiry.findMany(),
     reviews: await prisma.review.findMany(),

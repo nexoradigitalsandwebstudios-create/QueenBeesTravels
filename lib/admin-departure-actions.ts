@@ -19,6 +19,12 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin-auth";
 import type { ActionResult } from "@/lib/admin-trip-actions";
 
+// An empty number input arrives as "". Null means "no children on this
+// date"; a number means children are welcome at that price.
+const optionalRupees = z
+  .union([z.literal(""), z.coerce.number().int().min(0).max(10_000_000)])
+  .transform((value) => (value === "" ? null : value));
+
 const departureSchema = z
   .object({
     id: z.string().optional(),
@@ -28,6 +34,12 @@ const departureSchema = z
     // Whole rupees. Rule 7: paise appear only at the Razorpay boundary.
     pricePerPerson: z.coerce.number().int().min(0).max(10_000_000),
     advanceAmount: z.coerce.number().int().min(0).max(10_000_000),
+    // Blank means this date does not take children, which is NOT the
+    // same as taking them free. The booking route refuses a booking
+    // with children when these are null rather than pricing them at
+    // zero, so leaving them empty is a real decision, not a default.
+    childPricePerPerson: optionalRupees,
+    childAdvanceAmount: optionalRupees,
     totalSeats: z.coerce.number().int().min(1).max(200),
     status: z.enum(["open", "closed", "cancelled", "completed"]),
   })
@@ -35,6 +47,26 @@ const departureSchema = z
     message: "The advance cannot be more than the price per person",
     path: ["advanceAmount"],
   })
+  .refine(
+    (value) =>
+      (value.childPricePerPerson === null) ===
+      (value.childAdvanceAmount === null),
+    {
+      message:
+        "Set both the child price and the child advance, or leave both blank for a date that does not take children",
+      path: ["childAdvanceAmount"],
+    },
+  )
+  .refine(
+    (value) =>
+      value.childPricePerPerson === null ||
+      value.childAdvanceAmount === null ||
+      value.childAdvanceAmount <= value.childPricePerPerson,
+    {
+      message: "The child advance cannot be more than the child price",
+      path: ["childAdvanceAmount"],
+    },
+  )
   .refine((value) => new Date(value.endDate) >= new Date(value.startDate), {
     message: "The return date cannot be before the start date",
     path: ["endDate"],
@@ -58,6 +90,8 @@ export async function saveDeparture(formData: FormData): Promise<ActionResult> {
       endDate: formData.get("endDate"),
       pricePerPerson: formData.get("pricePerPerson"),
       advanceAmount: formData.get("advanceAmount"),
+      childPricePerPerson: formData.get("childPricePerPerson"),
+      childAdvanceAmount: formData.get("childAdvanceAmount"),
       totalSeats: formData.get("totalSeats"),
       status: formData.get("status"),
     });
@@ -74,6 +108,8 @@ export async function saveDeparture(formData: FormData): Promise<ActionResult> {
       endDate: parseDateOnly(input.endDate),
       pricePerPerson: input.pricePerPerson,
       advanceAmount: input.advanceAmount,
+      childPricePerPerson: input.childPricePerPerson,
+      childAdvanceAmount: input.childAdvanceAmount,
       totalSeats: input.totalSeats,
       status: input.status,
     };

@@ -44,7 +44,11 @@ function FilterSelect({
         id={`filter-${name}`}
         name={name}
         defaultValue={value ?? ""}
-        className="min-h-12 rounded-full border border-ink-300 bg-surface px-4 text-sm font-medium text-text-strong"
+        // text-base on a phone, not text-sm. Safari on iOS zooms the
+        // whole page in when you focus a control smaller than 16px and
+        // does not zoom back out, so the visitor is left scrolling
+        // sideways through a filter bar. 14px is fine from a desktop.
+        className="min-h-12 rounded-full border border-ink-300 bg-surface px-4 text-base font-medium text-text-strong sm:text-sm"
       >
         <option value="">{anyLabel}</option>
         {options.map((option) => (

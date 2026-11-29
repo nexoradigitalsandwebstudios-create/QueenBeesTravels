@@ -122,10 +122,10 @@ export function countActiveFilters(filters: TripFilters): number {
   return Object.values(filters).filter((value) => value !== null).length;
 }
 
-// True when a filter narrows which DEPARTURES match, as opposed to which
-// trips. A trip with no matching departure should disappear from the
-// listing, but a trip with no dates at all still belongs there when only
-// category or type is set.
-export function hasDepartureFilter(filters: TripFilters): boolean {
-  return filters.month !== null || filters.priceBandId !== null;
-}
+// There was a hasDepartureFilter(filters) here, and it is gone rather
+// than merely unused. It answered "did somebody ASK for a month or a
+// price", and getTripsForListing needed "did one actually narrow the
+// query", which is a different question whenever a value is asked for
+// and then found to be unusable. Keeping it exported would be leaving
+// the trap out for the next person. getTripsForListing now sets a flag
+// where the narrowing happens.

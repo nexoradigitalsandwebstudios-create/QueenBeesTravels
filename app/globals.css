@@ -64,6 +64,13 @@
      Never a brand colour, only a status one. */
   --color-leaf-50: #f1f7f2;
   --color-leaf-100: #dcebdf;
+  /* Borders on the pale green "saved" and "confirmed" panels. Five
+     files were already asking for leaf-300 and there was no such
+     token, so Tailwind emitted no rule and `border` fell back to
+     currentColor: a dark leaf-700 hairline round a pale green box,
+     heavier than anything else on those screens. Adding the step is
+     one line; renaming it in five files would not have been. */
+  --color-leaf-300: #a8cdb0;
   --color-leaf-500: #4e8c5b;
   --color-leaf-600: #3d7149;
   --color-leaf-700: #315a3a;
@@ -258,5 +265,84 @@
         content-visibility: visible;
       }
     }
+  }
+}
+
+/* ---------------------------------------------------------------------
+   Hero slideshow
+   --------------------------------------------------------------------- */
+
+/* A very slow drift across the active photograph, so a still image
+   does not sit dead on the screen for seven seconds. Deliberately
+   small: 6% over the full dwell is movement you feel rather than
+   watch, and anything livelier fights the headline sitting on top.
+   @layer components so a utility can still override it. */
+@layer components {
+  .hero-slide-drift {
+    animation: hero-drift 14s var(--ease-soft) forwards;
+    transform-origin: 58% 50%;
+  }
+}
+
+@keyframes hero-drift {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.06);
+  }
+}
+
+/* The global reduced-motion block near the top of this file collapses
+   every animation to 0.01ms, so for a visitor who asked for stillness
+   the drift lands immediately on its end scale and stays there: a
+   still, very slightly closer photograph, and no movement at all. The
+   component stops the timer as well, so the slide never changes
+   either.
+
+   The class is applied to the active slide unconditionally, by CSS
+   alone, precisely so this works at the FIRST paint. Letting the
+   component decide meant one frame of drift before it knew. */
+
+/* The reel of trip photographs in the "Every Journey Has a Story"
+   band.
+
+   The list is rendered twice and the track slides exactly -50%, which
+   is where the second copy sits precisely on top of where the first
+   began, so the loop has no seam. Changing that -50% without also
+   changing the number of copies is what makes a reel jump.
+
+   Hover pauses it, which is the only pause control a CSS marquee can
+   offer without JavaScript. */
+@layer components {
+  .story-reel {
+    animation: story-reel 90s linear infinite;
+  }
+
+  .story-reel-mask:hover .story-reel {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes story-reel {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* The client asked for this to move for everyone, the same decision
+   she made for the traveller in About us, and for the same reason:
+   Windows has "Show animations" switched off on her machine, so the
+   global rule above would leave her looking at a still row for ever.
+
+   A class beats the `*` selector on specificity, so this wins even
+   though both carry !important. It is deliberately the SLOWEST thing
+   on the site at 90 seconds for a full pass, it travels sideways
+   rather than at the reader, and hovering stops it. If this is ever
+   revisited, deleting this block is all it takes. */
+@media (prefers-reduced-motion: reduce) {
+  .story-reel {
+    animation-duration: 90s !important;
+    animation-iteration-count: infinite !important;
   }
 }

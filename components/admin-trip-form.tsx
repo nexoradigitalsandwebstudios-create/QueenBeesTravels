@@ -238,7 +238,7 @@ export function AdminTripForm({
         </legend>
         <div className="mt-2 grid gap-2 sm:grid-cols-3">
           {categories.map((category) => (
-            <label key={category.slug} className="flex items-center gap-2">
+            <label key={category.slug} className="flex min-h-11 items-center gap-2">
               <input
                 type="checkbox"
                 name="categories"

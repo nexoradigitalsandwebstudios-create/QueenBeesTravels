@@ -20,6 +20,17 @@ const EXPLORE_LINKS = [
   { href: "/trips", label: "All trips" },
   { href: "/#how-it-works", label: "How it works" },
   { href: "/#reviews", label: "Reviews" },
+  // The balance lookup. In the footer rather than the header, for the
+  // same reason "Staff sign in" is: everybody arriving on the home
+  // page is a customer looking at trips, and only the handful who
+  // have already booked want this. Here it is findable by somebody
+  // who is looking for it without being in anybody else's way.
+  //
+  // Linking it reveals nothing. The reference alone opens nothing,
+  // the page has no GET form and no listing, and it is rate limited;
+  // see lib/balance-lookup. Delete this one line to unlist it and
+  // hand the url out on WhatsApp instead.
+  { href: "/booking/balance", label: "Pay your balance" },
 ];
 
 function ColumnHeading({ children }: { children: React.ReactNode }) {
@@ -159,7 +170,7 @@ export function SiteFooter() {
         {/* No year here deliberately. A year rendered at build time goes
             stale the moment the calendar turns and nobody redeploys,
             which is a confusing thing to debug for a one word gain. */}
-        <div className="mt-14 flex flex-col gap-2 border-t border-white/10 pt-6 text-xs text-ink-400 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-14 flex flex-col gap-1 border-t border-white/10 pt-6 text-xs text-ink-400 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <p>
             &copy; {BUSINESS_NAME}, {BUSINESS_CITY}.
           </p>
@@ -167,6 +178,30 @@ export function SiteFooter() {
             Ladies only &middot; Travelling together since{" "}
             {BUSINESS_FOUNDED_YEAR}
           </p>
+
+          {/* In the colophon, not the header: every visitor here is a
+              customer looking at trips, and an "Admin" button beside
+              "Our Trips" makes the site look half finished.
+
+              /admin, not /admin/login, so it is right either way:
+              signed out requireAdmin() redirects to the sign-in page,
+              signed in it opens the dashboard. See CLAUDE.md. */}
+          <Link
+            href="/admin"
+            className="inline-flex min-h-11 items-center gap-1.5 text-ink-400 no-underline transition-colors hover:text-gold-300"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true" className="h-3.5 w-3.5">
+              <path
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M7 10V7a5 5 0 0110 0v3M5 10h14v10H5z"
+              />
+            </svg>
+            Staff sign in
+          </Link>
         </div>
       </div>
     </footer>

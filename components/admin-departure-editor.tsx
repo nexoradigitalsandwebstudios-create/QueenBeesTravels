@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { FREE_CHILD_AGE_LIMIT, MAX_CHILD_AGE } from "@/lib/constants";
 
 import {
   deleteDeparture,
@@ -15,6 +16,8 @@ export type DepartureRow = {
   endDate: string;
   pricePerPerson: number;
   advanceAmount: number;
+  childPricePerPerson: number | null;
+  childAdvanceAmount: number | null;
   totalSeats: number;
   seatsConfirmed: number;
   status: string;
@@ -22,7 +25,11 @@ export type DepartureRow = {
 };
 
 const inputClass =
-  "min-h-11 w-full rounded-lg border border-ink-300 bg-surface px-3 text-sm";
+// text-base on a phone, not text-sm. Safari on iOS zooms the whole page
+// in when you focus a control under 16px and never zooms back out, which
+// leaves the client dragging sideways through a form she is trying to
+// fill in. 14px is fine once there is a mouse.
+  "min-h-11 w-full rounded-lg border border-ink-300 bg-surface px-3 text-base sm:text-sm";
 
 const STATUSES = [
   { value: "open", label: "Open for booking" },
@@ -120,6 +127,46 @@ function DepartureForm({
             min={0}
             defaultValue={departure?.advanceAmount ?? ""}
             required
+            className={inputClass}
+          />
+        </label>
+
+        {/* Blank on purpose means this date does not take children. The
+            booking route refuses a booking with children rather than
+            pricing them at zero, so an empty box here turns children
+            off for this date instead of making them free. That holds
+            for a four year old too: free travel is about the fare,
+            and a date that takes no children takes none. */}
+        <label className="flex flex-col gap-1">
+          <span className="text-xs font-semibold text-text-muted">
+            Child price each
+          </span>
+          <input
+            type="number"
+            name="childPricePerPerson"
+            min={0}
+            placeholder="No children"
+            defaultValue={departure?.childPricePerPerson ?? ""}
+            className={inputClass}
+          />
+          <span className="text-xs text-text-muted">
+            Ages {FREE_CHILD_AGE_LIMIT + 1} to {MAX_CHILD_AGE}.{" "}
+            {FREE_CHILD_AGE_LIMIT} and under travel free whatever you
+            put here, and still take a seat. Blank means this date
+            takes no children at all.
+          </span>
+        </label>
+
+        <label className="flex flex-col gap-1">
+          <span className="text-xs font-semibold text-text-muted">
+            Child advance each
+          </span>
+          <input
+            type="number"
+            name="childAdvanceAmount"
+            min={0}
+            placeholder="No children"
+            defaultValue={departure?.childAdvanceAmount ?? ""}
             className={inputClass}
           />
         </label>

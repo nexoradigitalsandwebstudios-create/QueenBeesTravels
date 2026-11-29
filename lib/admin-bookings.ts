@@ -13,10 +13,12 @@ import type { Prisma } from "@/generated/prisma/client";
 // booking's life.
 export const BOOKING_STATUS_FILTERS = [
   "pending",
-  "confirmed",
+  "payment_claimed",
+  "partial",
+  "paid",
+  "rejected",
   "cancelled",
   "expired",
-  "refunded",
 ] as const;
 
 export type AdminBookingFilters = {
@@ -78,7 +80,12 @@ export async function getAdminBookings(
       phone: true,
       email: true,
       travellerCount: true,
+      childCount: true,
       travellerNames: true,
+      children: {
+        orderBy: { createdAt: "asc" },
+        select: { id: true, name: true, age: true, gender: true },
+      },
       specialRequests: true,
       totalAmount: true,
       amountPaid: true,
@@ -97,10 +104,18 @@ export async function getAdminBookings(
       payments: {
         orderBy: { createdAt: "desc" },
         select: {
+          id: true,
           status: true,
           amount: true,
-          razorpayPaymentId: true,
-          razorpayRefundId: true,
+          amountReceived: true,
+          method: true,
+          upiRef: true,
+          payerName: true,
+          note: true,
+          claimedAt: true,
+          verifiedBy: true,
+          verifiedAt: true,
+          rejectedReason: true,
         },
       },
     },

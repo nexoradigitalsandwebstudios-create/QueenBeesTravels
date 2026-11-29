@@ -9,6 +9,8 @@ import {
   getTripsWithBookings,
 } from "@/lib/admin-bookings";
 import { BOOKING_STATUS_LABELS } from "@/lib/constants";
+import { expireLapsedBookings } from "@/lib/expire-lapsed-bookings";
+import { getPaymentStatusCounts } from "@/lib/admin-payments";
 
 export const dynamic = "force-dynamic";
 
@@ -40,10 +42,17 @@ export default async function AdminBookingsPage(
     tripSlug: readParam(raw.trip),
   };
 
-  const [bookings, counts, trips] = await Promise.all([
+  // Before the reads, not alongside them. The three queries below run in
+  // parallel, so a sweep running with them would let the status counts
+  // be read before the writes landed and show "Awaiting payment 4" above
+  // a list of three expired holds.
+  await expireLapsedBookings();
+
+  const [bookings, counts, trips, paymentCounts] = await Promise.all([
     getAdminBookings(filters),
     getBookingStatusCounts(),
     getTripsWithBookings(),
+    getPaymentStatusCounts(),
   ]);
 
   // The export keeps whatever filters are on screen, so what downloads
@@ -76,6 +85,29 @@ export default async function AdminBookingsPage(
       </div>
 
       {/* Status chips double as a summary and a filter. */}
+      {/* "Payment to check" is a status, not an instruction, and the
+          screen that acts on it is a different one. Without this the
+          list tells you something is waiting and never says where to
+          go, which is exactly how a queue grows for a week. */}
+      {(paymentCounts.claimed ?? 0) > 0 ? (
+        <a
+          href="/admin/payments"
+          className="mt-6 flex min-h-12 items-center justify-between gap-4 rounded-2xl border border-gold-200 bg-gold-50 px-5 py-3 no-underline"
+        >
+          <span className="text-text-strong">
+            <strong className="font-semibold">
+              {paymentCounts.claimed}{" "}
+              {paymentCounts.claimed === 1 ? "payment" : "payments"}
+            </strong>{" "}
+            waiting to be checked against the bank. Nobody is confirmed
+            until you do.
+          </span>
+          <span className="shrink-0 font-semibold text-magenta-700">
+            Open the queue
+          </span>
+        </a>
+      ) : null}
+
       <div className="mt-6 flex flex-wrap gap-2">
         <Link
           href="/admin"
