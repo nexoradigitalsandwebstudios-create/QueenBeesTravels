@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { SiteNav, type NavCategory } from "@/components/site-nav";
-import { ART_VERSION } from "@/lib/art-version";
 import {
   BUSINESS_INSTAGRAM_URL,
   BUSINESS_NAME,
@@ -68,31 +67,79 @@ export function SiteHeader({ categories }: { categories: NavCategory[] }) {
         Skip to content
       </a>
 
-      {/* h-14 on a phone, not h-16. The drawing gives the logo
-          about 89% of the bar's height; in a 64px bar a 44px lockup
-          left a band of empty white above and below it and the whole
-          header read as a placeholder. */}
-      <div className="mx-auto flex h-14 max-w-7xl items-center gap-x-4 px-4 sm:h-20 sm:px-6 lg:px-8">
-        {/* The whole lockup is ONE image: the bee, "Queen Bees" and
-            the tagline, exactly as the client's artwork draws it.
+      {/* THE BAR IS TALL BECAUSE THE LOCKUP IS STACKED. At the client's
+          request this is public/logo.png, her own square mark: the bee,
+          then "Queen Bees" under it, then "Her Travel Partner" under
+          that. It replaced the horizontal logo-wordmark.png cut from
+          the mockup, which is still generated and still correct for
+          anywhere wide and short.
 
-            It used to be public/logo.png beside the name set in web
-            type, and that was never going to match. logo.png is the
-            SQUARE lockup with the bee stacked above the words, and
-            the words themselves are hand-lettered script with "Bees"
-            in a pink that is not in the site palette. Two different
-            letterforms sitting side by side read as a mistake.
+          A stacked mark costs height in a way a horizontal one does
+          not, and the tagline is the line that pays. Measured on the
+          two files, the band "Her Travel Partner" occupies:
+
+              logo-wordmark.png (800x240)   20.8% of the image height
+              logo.png          (644x644)    6.5%
+
+          So at the old 56px render the tagline was ~11.6px, and the
+          same 56px of the square mark gives ~3.6px, which is a grey
+          smudge rather than words. Matching the old legibility exactly
+          would need a ~180px logo and therefore a ~190px sticky bar,
+          which is a banner, not a header.
+
+          THE DEAD SPACE IS CROPPED IN CSS, which buys back most of it
+          for free. logo.png is a circular mark on a square canvas and
+          the ink only spans x 25-628, y 79-529: 30% of the height is
+          empty paper. aspect-[604/451] plus object-cover throws that
+          away, so the artwork renders 1.43x larger inside the same bar
+          and the tagline goes from 5.2px to 7.4px at a given height.
+          object-[50%_41%] rather than centre because the waste is not
+          symmetric, 79px above and 114px below; centring would crop
+          18px into the top of the bee's crown.
+
+          THE PHONE SIZE IS HELD DOWN ON PURPOSE. At h-20 the bar came
+          to 97px and pushed the story reel's top from 576px to 616px,
+          past the ~600px budget in CLAUDE.md for it to show on the
+          first screen, which the client asked for specifically. h-16
+          keeps the bar at 80px and the reel at ~599px. If she would
+          rather have the bigger mark than the reel, h-20/h-24 here is
+          the one-line change. */}
+      <div className="mx-auto flex h-20 max-w-7xl items-center gap-x-4 px-4 sm:h-28 sm:px-6 lg:px-8">
+        {/* ONE image, never the bee beside "Queen Bees" set in web
+            type. That was tried and it cannot work: the words are
+            hand-lettered script with "Bees" in a pink that is not in
+            the site palette, and two letterforms side by side read as
+            a mistake.
+
+            NOT versioned with ?v=. logo.png is the client's own
+            supplied file under public/, not something
+            scripts/build-hero-art.ts generates, so it is not part of
+            the ART_VERSION cache-busting scheme and matches the
+            `{ pathname: "/**", search: "" }` localPattern as it is.
 
             The alt carries the name, because the name is now a
             picture and nothing else on the bar says it. */}
-        <Link href="/" className="flex min-h-11 items-center rounded-md no-underline">
+        {/* shrink-0 AND a stated width, both load-bearing. The img's
+            intrinsic width is 644, so the Link asked for 644px, got
+            squeezed by flex-shrink to whatever the buttons left over
+            (172px on a 360 phone), and because width and height were
+            then both definite the aspect-ratio was ignored entirely:
+            the mark rendered 172x64, stretched, and spilled out of
+            the bar. Same family as the hero bug in CLAUDE.md, where a
+            box with an aspect-ratio and no stated width resolved its
+            width from the height. State the width and it cannot
+            happen either way.
+
+            The widths ARE the heights times the 604/451 content
+            ratio: 4rem -> 5.36rem, 6rem -> 8.04rem. */}
+        <Link href="/" className="flex min-h-11 shrink-0 items-center rounded-md no-underline">
           <Image
-            src={`/images/logo-wordmark.png?v=${ART_VERSION}`}
+            src="/logo.png"
             alt={`${BUSINESS_NAME}, ${BUSINESS_TAGLINE}`}
-            width={800}
-            height={240}
+            width={644}
+            height={644}
             priority
-            className="h-12 w-auto sm:h-14"
+            className="h-16 w-[5.36rem] object-cover object-[50%_41%] sm:h-24 sm:w-[8.04rem]"
           />
         </Link>
 

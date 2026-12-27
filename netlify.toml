@@ -1,0 +1,29 @@
+# Netlify build settings for Queen Bees.
+#
+# The Next.js runtime itself is NOT pinned here. Netlify installs
+# @netlify/plugin-nextjs automatically for a Next site and keeps it
+# current, and the whole point of the first deploy is to find out
+# whether its runtime handles Next 16. Pinning a version here would
+# hide the answer behind a number somebody guessed.
+#
+# `npm run build` rather than `next build`, deliberately: the build
+# script is `prisma generate && next build`. The generated client lives
+# in generated/prisma and is gitignored, so a clean checkout has no
+# Prisma client at all and `next build` on its own dies with
+# "Can't resolve '@/generated/prisma/client'". Netlify clones exactly
+# that clean state on every deploy.
+
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  # Next 16 needs a modern Node. 22 is what this project is developed
+  # and built against locally.
+  NODE_VERSION = "22"
+
+  # devDependencies must be installed: `prisma` is one, and the build
+  # command cannot run without it. Netlify installs them by default,
+  # but a NODE_ENV of "production" in the UI would silently skip them
+  # and the build would fail on `prisma: not found`.
+  NPM_FLAGS = "--include=dev"
