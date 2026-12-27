@@ -44,7 +44,29 @@
   # each value. It holds a local Postgres url whose password is
   # queen_bees_dev, which is credential-SHAPED and so trips pattern
   # detection, though it reaches nothing but a database on a laptop.
-  SECRETS_SCAN_OMIT_PATHS = ".env.example"
+  #
+  # THE TURBOPACK CACHE is the second path, and it is the one that is
+  # easy to get wrong. The deploy reported SESSION_SECRET at two lines
+  # of .netlify/.next/cache/turbopack/v16.3.8-*/00000006.sst, and the
+  # same build locally puts it in .next/cache/turbopack/.../00000003.sst.
+  # Reproduced and counted rather than assumed:
+  #
+  #     .next/cache    1 file
+  #     .next/server   0 files
+  #     .next/static   0 files
+  #
+  # So it is in the build CACHE only: never in the server bundle that
+  # runs the site, and never in the client assets a browser downloads.
+  # Turbopack serialises the environment it compiled under so it can
+  # tell whether the cache is still valid, which is why a value read
+  # at runtime inside a function still ends up written down.
+  #
+  # .next/cache is build scratch. Next's own docs say not to deploy it,
+  # Netlify keeps it only to make the next build faster, and nothing
+  # in it is reachable over HTTP. Both spellings are listed because
+  # Netlify scans its saved copy under .netlify/ as well as the one
+  # the build just produced.
+  SECRETS_SCAN_OMIT_PATHS = ".env.example,.next/cache/**,.netlify/.next/cache/**"
 
   # UPI_PAYEE_NAME is "Queen Bees Travels", a BUSINESS NAME rather than
   # a secret, and it is in the source on purpose: print-upi-link.ts
