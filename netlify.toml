@@ -27,3 +27,33 @@
   # but a NODE_ENV of "production" in the UI would silently skip them
   # and the build would fail on `prisma: not found`.
   NPM_FLAGS = "--include=dev"
+
+  # Netlify's secrets scanner failed the first deploy on DATABASE_URL,
+  # SESSION_SECRET and UPI_PAYEE_NAME. All three were false positives
+  # and all three trace to the same two places. Verified before
+  # suppressing anything: none of these values appears in the CLIENT
+  # bundle, so nothing is exposed to a visitor.
+  #
+  # SCANNING IS NOT DISABLED, deliberately. Netlify's own suggestion
+  # offers SECRETS_SCAN_ENABLED = false, which would switch off the
+  # one thing standing between a careless commit and a published
+  # credential. These two settings are the narrow version: everything
+  # else, in every other file, is still scanned.
+  #
+  # .env.example is COMMITTED on purpose; it documents the shape of
+  # each value. It holds a local Postgres url whose password is
+  # queen_bees_dev, which is credential-SHAPED and so trips pattern
+  # detection, though it reaches nothing but a database on a laptop.
+  SECRETS_SCAN_OMIT_PATHS = ".env.example"
+
+  # UPI_PAYEE_NAME is "Queen Bees Travels", a BUSINESS NAME rather than
+  # a secret, and it is in the source on purpose: print-upi-link.ts
+  # keeps it as a fallback because a payee name has to match the bank
+  # account. It is also in CLAUDE.md and schema.prisma, so excluding
+  # the one file is not enough and the key itself has to be omitted.
+  #
+  # DATABASE_URL and SESSION_SECRET are NOT omitted here: with
+  # .env.example out of the way they have nothing left to match, and
+  # leaving them scanned means a real one committed later is still
+  # caught.
+  SECRETS_SCAN_OMIT_KEYS = "UPI_PAYEE_NAME"
